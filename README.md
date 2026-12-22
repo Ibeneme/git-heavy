@@ -7,10 +7,10 @@
 
 ```console
 $ git heavy
-    STORED  SHARE  VERSIONS  FILE
-  879.2 KB    94%         1  demo.mp4  (deleted)
-   58.6 KB     6%         1  logo.png
-      37 B     0%         2  app.js
+    STORED  SHARE     BIGGEST  VERSIONS  FILE
+  879.2 KB    94%    878.9 KB         1  demo.mp4  (deleted)
+   58.6 KB     6%     58.6 KB         1  logo.png
+      52 B     0%        10 B         2  app.js
 
 937.9 KB stored for 3 files. 879.2 KB of it is for files that are not in HEAD.
 ```
@@ -54,7 +54,7 @@ git heavy --max 5MB origin/main..HEAD # only what this branch adds
 
 Exit codes: `0` fine, `1` a file is bigger than `--max`, `2` something went wrong.
 
-`STORED` is the compressed size inside `.git`. `--max` compares the full size of each version.
+`STORED` is the compressed size inside `.git`. `BIGGEST` is the full size of the largest version, which is what `--max` checks.
 
 ## Making a repository smaller
 

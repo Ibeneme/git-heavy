@@ -118,14 +118,15 @@ fn run() -> Result<bool, String> {
     if files.is_empty() {
         out.push_str("No files found.\n");
     } else {
-        let _ = writeln!(out, "{:>10}  {:>5}  {:>8}  FILE", "STORED", "SHARE", "VERSIONS");
+        let _ = writeln!(out, "{:>10}  {:>5}  {:>10}  {:>8}  FILE", "STORED", "SHARE", "BIGGEST", "VERSIONS");
         for file in files.iter().take(options.limit) {
             let gone = if file.deleted { "  (deleted)" } else { "" };
             let share = file.stored as f64 * 100.0 / total.max(1) as f64;
             let _ = writeln!(
                 out,
-                "{:>10}  {share:>4.0}%  {:>8}  {}{gone}",
+                "{:>10}  {share:>4.0}%  {:>10}  {:>8}  {}{gone}",
                 size(file.stored),
+                size(file.biggest),
                 file.versions,
                 clean(&file.path)
             );

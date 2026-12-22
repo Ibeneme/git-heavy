@@ -146,3 +146,12 @@ fn excluded_paths_are_skipped() {
     assert_eq!(code, 0);
     assert!(text.contains("docs2.txt") && !text.contains("big.bin"), "{text}");
 }
+
+#[test]
+fn the_biggest_version_is_shown() {
+    let repo = Repo::new();
+    repo.commit("log.txt", &[b'a'; 4096]);
+    repo.commit("log.txt", b"short");
+    let (_, text) = repo.run(&[]);
+    assert!(text.lines().nth(1).unwrap().contains("  4.0 KB  "), "{text}");
+}
