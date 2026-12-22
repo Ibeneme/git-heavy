@@ -47,6 +47,15 @@ git heavy --max github                # find files that GitHub will refuse
 git heavy --max 5MB origin/main..HEAD # only what this branch adds
 ```
 
+### Before a commit
+
+A large file is easy to remove until it is committed. Save this as `.git/hooks/pre-commit` and make it executable:
+
+```sh
+#!/bin/sh
+exec git heavy --staged --max 5MB
+```
+
 ### In GitHub Actions
 
 ```yaml

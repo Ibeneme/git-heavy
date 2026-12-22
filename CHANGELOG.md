@@ -4,6 +4,7 @@
 
 ### Added
 
+- `--staged` checks what is about to be committed, for use in a pre-commit hook
 - `--max github` checks for files above the 100 MB limit that GitHub enforces
 - `--deleted` lists only files that are not in HEAD
 - `--exclude` skips files and folders

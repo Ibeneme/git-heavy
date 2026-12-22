@@ -2,7 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::io::{self, BufRead, BufReader, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Command, ExitCode, Output, Stdio};
+use std::thread;
 
 const HELP: &str = "\
 git-heavy: finds the files that make a repository big, including deleted ones.
@@ -23,6 +24,7 @@ OPTIONS:
     -x, --exclude <PATH>  Skip a file or folder, and can be repeated
     -d, --deleted         Only look at files that are not in HEAD
     -j, --json            Print JSON, with sizes in bytes
+    -S, --staged          Check what is about to be committed instead of history
     -h, --help            Show this help
     -V, --version         Show the version
 
@@ -52,6 +54,7 @@ struct Options {
     sort: fn(&File) -> u64,
     group: Option<fn(&str) -> String>,
     json: bool,
+    staged: bool,
 }
 
 fn main() -> ExitCode {
@@ -76,6 +79,7 @@ fn run() -> Result<bool, String> {
         sort: |file| file.stored,
         group: None,
         json: false,
+        staged: false,
     };
     let mut args = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned());
     while let Some(mut arg) = args.next() {
@@ -117,6 +121,7 @@ fn run() -> Result<bool, String> {
             }
             "-j" | "--json" => options.json = true,
             "-d" | "--deleted" => options.deleted = true,
+            "-S" | "--staged" => options.staged = true,
             "-h" | "--help" => return print(HELP).map(|()| true),
             "-V" | "--version" => {
                 return print(concat!("git-heavy ", env!("CARGO_PKG_VERSION"), "\n")).map(|()| true)
@@ -130,10 +135,13 @@ fn run() -> Result<bool, String> {
         }
     }
 
-    let (mut files, missing) = history(&options)?;
+    if options.staged && options.revision.is_some() {
+        return Err("--staged does not take a revision".into());
+    }
+    let (mut files, missing) = if options.staged { staged(&options.repo)? } else { history(&options)? };
     let current = current_files(&options.repo);
     for file in &mut files {
-        file.deleted = !current.contains(&file.path);
+        file.deleted = !options.staged && !current.contains(&file.path);
     }
     files.retain(|file| {
         (file.deleted || !options.deleted) && !options.exclude.iter().any(|path| inside(&file.path, path))
@@ -178,19 +186,28 @@ fn run() -> Result<bool, String> {
             );
         }
         let deleted: u64 = files.iter().filter(|file| file.deleted).map(|file| file.stored).sum();
-        let _ = writeln!(
-            out,
-            "\n{} stored for {}. {} of it is for files that are not in HEAD.",
-            size(total),
-            count(files.len(), "file"),
-            size(deleted)
-        );
+        let _ = if options.staged {
+            writeln!(
+                out,
+                "\n{} stored for {} about to be committed.",
+                size(total),
+                count(files.len(), "file")
+            )
+        } else {
+            writeln!(
+                out,
+                "\n{} stored for {}. {} of it is for files that are not in HEAD.",
+                size(total),
+                count(files.len(), "file"),
+                size(deleted)
+            )
+        };
     }
     if missing > 0 {
         let _ = writeln!(out, "Not counted, because this is a partial clone: {}.", count(missing, "object"));
     }
 
-    if shallow(&options.repo) {
+    if !options.staged && shallow(&options.repo) {
         out.push_str("This is a shallow clone, so older history was not counted.\n");
     }
 
@@ -225,13 +242,55 @@ fn history(options: &Options) -> Result<(Vec<File>, usize), String> {
         .spawn()
         .map_err(|error| format!("could not run git: {error}"))?;
     let objects = list.stdout.take().ok_or("could not read from git")?;
-    let mut sizes = git(&options.repo)
+    let measured = measure(&options.repo, objects.into(), None);
+    success(&list.wait_with_output().map_err(|error| error.to_string())?)?;
+    measured
+}
+
+/// Lists the files that the next commit would add or change.
+fn staged(repo: &Path) -> Result<(Vec<File>, usize), String> {
+    let output = git(repo)
+        .args(["diff", "--cached", "--raw", "-z", "--no-abbrev", "--no-renames", "--diff-filter=ACMT"])
+        .output()
+        .map_err(|error| format!("could not run git: {error}"))?;
+    success(&output)?;
+    let mut objects = Vec::new();
+    let mut parts = output.stdout.split(|byte| *byte == 0);
+    while let (Some(info), Some(path)) = (parts.next(), parts.next()) {
+        // Looks like ":100644 100644 <old id> <new id> M". Mode 160000 is a submodule, not a file.
+        let info = String::from_utf8_lossy(info);
+        let mut info = info.split(' ').skip(1);
+        if let (Some(mode), Some(id)) = (info.next(), info.nth(1)) {
+            if mode != "160000" {
+                objects.extend(id.bytes().chain(*b" "));
+                objects.extend(path.iter().map(|byte| if *byte == b'\n' { b' ' } else { *byte }));
+                objects.push(b'\n');
+            }
+        }
+    }
+    measure(repo, Stdio::piped(), Some(objects))
+}
+
+fn success(output: &Output) -> Result<(), String> {
+    if output.status.success() {
+        return Ok(());
+    }
+    let reason = String::from_utf8_lossy(&output.stderr);
+    Err(reason.lines().next().unwrap_or("git failed").trim_start_matches("fatal: ").to_string())
+}
+
+/// Reads "<id> <path>" lines and adds the sizes up by path.
+fn measure(repo: &Path, source: Stdio, text: Option<Vec<u8>>) -> Result<(Vec<File>, usize), String> {
+    let mut sizes = git(repo)
         .args(["cat-file", "--buffer"])
         .arg("--batch-check=%(objecttype) %(objectsize:disk) %(objectsize) %(rest)")
-        .stdin(objects)
+        .stdin(source)
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|error| format!("could not run git: {error}"))?;
+    // Written from another thread, because git answers while it is still reading.
+    let writer =
+        text.zip(sizes.stdin.take()).map(|(text, mut input)| thread::spawn(move || input.write_all(&text)));
     let output = sizes.stdout.take().ok_or("could not read from git")?;
 
     let mut files: HashMap<String, File> = HashMap::new();
@@ -255,10 +314,8 @@ fn history(options: &Options) -> Result<(Vec<File>, usize), String> {
         file.stored += stored;
         file.biggest = file.biggest.max(full);
     }
-    let listed = list.wait_with_output().map_err(|error| error.to_string())?;
-    if !listed.status.success() {
-        let reason = String::from_utf8_lossy(&listed.stderr);
-        return Err(reason.lines().next().unwrap_or("git failed").trim_start_matches("fatal: ").to_string());
+    if let Some(writer) = writer {
+        writer.join().map_err(|_| "could not talk to git")?.map_err(|error| error.to_string())?;
     }
     if !sizes.wait().map_err(|error| error.to_string())?.success() {
         return Err("git could not read some objects".into());
