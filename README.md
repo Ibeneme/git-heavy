@@ -81,11 +81,7 @@ A renamed file is listed under one of its names for each version. Files that are
 
 ## Contributing
 
-Bug reports and pull requests are welcome. Please run this first:
-
-```sh
-cargo fmt && cargo clippy --all-targets -- -D warnings && cargo test
-```
+Bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to get started.
 
 ## License
 
