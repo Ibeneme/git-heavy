@@ -103,14 +103,14 @@ fn run() -> Result<bool, String> {
             files.iter().filter(|file| !current.contains(&file.path)).map(|file| file.stored).sum();
         let _ = writeln!(
             out,
-            "\n{} stored for {} files. {} of it is for files that are not in HEAD.",
+            "\n{} stored for {}. {} of it is for files that are not in HEAD.",
             size(total),
-            files.len(),
+            count(files.len(), "file"),
             size(deleted)
         );
     }
     if missing > 0 {
-        let _ = writeln!(out, "{missing} objects are not in this partial clone and were not counted.");
+        let _ = writeln!(out, "Not counted, because this is a partial clone: {}.", count(missing, "object"));
     }
 
     let mut passed = true;
@@ -212,6 +212,10 @@ fn size(bytes: u64) -> String {
         amount /= 1024.0;
     }
     format!("{amount:.1} TB")
+}
+
+fn count(number: usize, noun: &str) -> String {
+    format!("{number} {noun}{}", if number == 1 { "" } else { "s" })
 }
 
 fn parse_size(text: &str) -> Option<u64> {

@@ -94,3 +94,12 @@ fn bad_input_is_an_error() {
     assert_eq!(repo.run(&["--max", "huge"]).0, 2);
     assert_eq!(repo.run(&["--repo", "/no/such/folder"]).0, 2);
 }
+
+#[test]
+fn one_file_is_not_called_files() {
+    let repo = Repo::new();
+    repo.commit("a.txt", b"a");
+    assert!(repo.run(&[]).1.contains(" stored for 1 file. "));
+    repo.commit("b.txt", b"b");
+    assert!(repo.run(&[]).1.contains(" stored for 2 files. "));
+}
