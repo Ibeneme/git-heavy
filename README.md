@@ -43,7 +43,7 @@ git heavy --max 5MB origin/main..HEAD # only what this branch adds
 ### In GitHub Actions
 
 ```yaml
-- uses: actions/checkout@v4
+- uses: actions/checkout@v7
   with:
     fetch-depth: 0
 - run: cargo install --locked --git https://github.com/Ibeneme/git-heavy
