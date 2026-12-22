@@ -22,6 +22,7 @@ OPTIONS:
     -b, --by <GROUP>      Add files up by type or top folder
     -x, --exclude <PATH>  Skip a file or folder, and can be repeated
     -d, --deleted         Only look at files that are not in HEAD
+    -j, --json            Print JSON, with sizes in bytes
     -h, --help            Show this help
     -V, --version         Show the version
 
@@ -50,6 +51,7 @@ struct Options {
     exclude: Vec<String>,
     sort: fn(&File) -> u64,
     group: Option<fn(&str) -> String>,
+    json: bool,
 }
 
 fn main() -> ExitCode {
@@ -73,6 +75,7 @@ fn run() -> Result<bool, String> {
         exclude: Vec::new(),
         sort: |file| file.stored,
         group: None,
+        json: false,
     };
     let mut args = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned());
     while let Some(mut arg) = args.next() {
@@ -112,6 +115,7 @@ fn run() -> Result<bool, String> {
                     other => return Err(format!("cannot group by '{other}', use type or folder")),
                 }
             }
+            "-j" | "--json" => options.json = true,
             "-d" | "--deleted" => options.deleted = true,
             "-h" | "--help" => return print(HELP).map(|()| true),
             "-V" | "--version" => {
@@ -140,6 +144,21 @@ fn run() -> Result<bool, String> {
     let mut rows = options.group.map_or_else(|| files.clone(), |name| grouped(&files, name));
     rows.sort_by(order);
     let total: u64 = files.iter().map(|file| file.stored).sum();
+
+    if options.json {
+        let over: Vec<&File> =
+            files.iter().filter(|file| options.max.is_some_and(|max| file.biggest > max)).collect();
+        let items: Vec<String> = rows.iter().take(options.limit).map(json_file).collect();
+        let too_big: Vec<String> = over.iter().map(|file| json_file(file)).collect();
+        print(&format!(
+            "{{\"stored\":{total},\"files\":{},\"shallow\":{},\"missing\":{missing},\"items\":[{}],\"over_max\":[{}]}}\n",
+            files.len(),
+            shallow(&options.repo),
+            items.join(","),
+            too_big.join(",")
+        ))?;
+        return Ok(over.is_empty());
+    }
 
     let mut out = String::new();
     if files.is_empty() {
@@ -276,6 +295,23 @@ fn file_type(path: &str) -> String {
 
 fn top_folder(path: &str) -> String {
     path.split_once('/').map_or("(top level)".into(), |(folder, _)| format!("{folder}/"))
+}
+
+fn json_file(file: &File) -> String {
+    let mut path = String::new();
+    for c in file.path.chars() {
+        match c {
+            '"' | '\\' => path.extend(['\\', c]),
+            c if c.is_control() => {
+                let _ = write!(path, "\\u{:04x}", c as u32);
+            }
+            c => path.push(c),
+        }
+    }
+    format!(
+        "{{\"path\":\"{path}\",\"stored\":{},\"biggest\":{},\"versions\":{},\"deleted\":{}}}",
+        file.stored, file.biggest, file.versions, file.deleted
+    )
 }
 
 /// True for the path itself and for everything in it, but not for `docs2` when given `docs`.

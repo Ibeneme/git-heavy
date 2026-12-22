@@ -194,3 +194,14 @@ fn files_can_be_grouped_by_folder() {
     assert!(text.contains("(top level)"), "{text}");
     assert_eq!(repo.run(&["--by", "colour"]).0, 2);
 }
+
+#[test]
+fn json_is_escaped_and_keeps_the_exit_code() {
+    let repo = Repo::new();
+    assert!(repo.run(&["--json"]).1.contains("\"items\":[],\"over_max\":[]"));
+    repo.commit("a \"b\".bin", &noise(20_000, 3));
+    let (code, text) = repo.run(&["--json", "--max", "10KB"]);
+    let file = "\"path\":\"a \\\"b\\\".bin\"";
+    assert_eq!((code, text.matches(file).count()), (1, 2), "{text}");
+    assert!(text.contains("\"biggest\":20000,\"versions\":1,\"deleted\":false"), "{text}");
+}

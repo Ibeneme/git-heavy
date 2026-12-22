@@ -41,6 +41,7 @@ git heavy --by type                   # add files up by extension
 git heavy --by folder                 # add files up by top folder
 git heavy --deleted                   # only files that are not in HEAD
 git heavy --exclude docs/video        # skip a file or folder
+git heavy --json                      # for scripts, with sizes in bytes
 git heavy --max 5MB                   # exit with code 1 above 5 MB
 git heavy --max 5MB origin/main..HEAD # only what this branch adds
 ```
