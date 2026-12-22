@@ -103,3 +103,14 @@ fn one_file_is_not_called_files() {
     repo.commit("b.txt", b"b");
     assert!(repo.run(&[]).1.contains(" stored for 2 files. "));
 }
+
+#[test]
+fn shallow_clones_are_pointed_out() {
+    let repo = Repo::new();
+    repo.commit("a.txt", b"a");
+    repo.commit("b.txt", b"b");
+    assert!(!repo.run(&[]).1.contains("shallow"));
+    let source = format!("file://{}", repo.0.display());
+    repo.git(&["clone", "--quiet", "--depth", "1", &source, "copy"]);
+    assert!(repo.run(&["--repo", "copy"]).1.contains("This is a shallow clone"));
+}

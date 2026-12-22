@@ -113,6 +113,10 @@ fn run() -> Result<bool, String> {
         let _ = writeln!(out, "Not counted, because this is a partial clone: {}.", count(missing, "object"));
     }
 
+    if shallow(&options.repo) {
+        out.push_str("This is a shallow clone, so older history was not counted.\n");
+    }
+
     let mut passed = true;
     if let Some(max) = options.max {
         let over: Vec<&File> = files.iter().filter(|file| file.biggest > max).collect();
@@ -188,6 +192,14 @@ fn current_files(repo: &Path) -> HashSet<String> {
     output
         .map(|output| String::from_utf8_lossy(&output.stdout).split('\0').map(str::to_string).collect())
         .unwrap_or_default()
+}
+
+/// CI often fetches only the latest commit, which hides almost everything.
+fn shallow(repo: &Path) -> bool {
+    git(repo)
+        .args(["rev-parse", "--is-shallow-repository"])
+        .output()
+        .is_ok_and(|output| output.stdout.starts_with(b"true"))
 }
 
 fn git(repo: &Path) -> Command {
