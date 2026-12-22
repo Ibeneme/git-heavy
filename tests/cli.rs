@@ -167,3 +167,16 @@ fn files_can_be_sorted() {
     assert!(first(&["--sort", "biggest"]).ends_with("big.bin"));
     assert_eq!(repo.run(&["--sort", "colour"]).0, 2);
 }
+
+#[test]
+fn files_can_be_grouped_by_type() {
+    let repo = Repo::new();
+    repo.commit("a.PNG", &noise(20_000, 3));
+    repo.commit("b.png", &noise(20_000, 5));
+    repo.commit("Makefile", b"all:");
+    let (code, text) = repo.run(&["--by", "type", "--max", "10KB"]);
+    let first = text.lines().nth(1).unwrap();
+    assert!(first.contains("  2  ") && first.ends_with("*.png"), "{text}");
+    assert!(text.contains("(no extension)"), "{text}");
+    assert!(code == 1 && text.contains("a.PNG"), "--max still names files: {text}");
+}
