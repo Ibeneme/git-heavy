@@ -205,3 +205,20 @@ fn json_is_escaped_and_keeps_the_exit_code() {
     assert_eq!((code, text.matches(file).count()), (1, 2), "{text}");
     assert!(text.contains("\"biggest\":20000,\"versions\":1,\"deleted\":false"), "{text}");
 }
+
+#[test]
+fn staged_files_are_checked_before_the_commit() {
+    let repo = Repo::new();
+    fs::write(repo.0.join("first.bin"), noise(20_000, 3)).unwrap();
+    repo.git(&["add", "--all"]);
+    assert_eq!(repo.run(&["--staged", "--max", "10KB"]).0, 1, "works before the first commit");
+    repo.commit("first.bin", &noise(20_000, 3));
+    assert_eq!(repo.run(&["--staged", "--max", "10KB"]), (0, "No files found.\n".into()));
+    fs::write(repo.0.join("my file.txt"), b"hi").unwrap();
+    repo.git(&["add", "--all"]);
+    fs::write(repo.0.join("unstaged.txt"), b"hi").unwrap();
+    let (code, text) = repo.run(&["--staged", "--max", "10KB"]);
+    assert!(code == 0 && text.contains("my file.txt") && !text.contains("(deleted)"), "{text}");
+    assert!(!text.contains("unstaged.txt"), "{text}");
+    assert_eq!(repo.run(&["--staged", "main"]).0, 2);
+}
