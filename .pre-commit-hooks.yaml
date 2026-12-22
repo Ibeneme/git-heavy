@@ -1,0 +1,7 @@
+- id: git-heavy
+  name: git-heavy
+  description: Stops large files before they are committed.
+  entry: git-heavy --staged
+  args: [--max, 5MB]
+  language: rust
+  pass_filenames: false

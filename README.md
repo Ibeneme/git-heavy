@@ -56,6 +56,16 @@ A large file is easy to remove until it is committed. Save this as `.git/hooks/p
 exec git heavy --staged --max 5MB
 ```
 
+With [pre-commit](https://pre-commit.com), add this to `.pre-commit-config.yaml` instead, and run `pre-commit autoupdate` to pin a version:
+
+```yaml
+- repo: https://github.com/Ibeneme/git-heavy
+  rev: main
+  hooks:
+    - id: git-heavy
+      args: [--max, 5MB]
+```
+
 ### In GitHub Actions
 
 ```yaml
