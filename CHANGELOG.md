@@ -1,0 +1,23 @@
+# Changelog
+
+## Unreleased
+
+### Added
+
+- `--deleted` lists only files that are not in HEAD
+- `--exclude` skips files and folders
+- `--sort` orders by stored size, biggest version or number of versions
+- `--by type` and `--by folder` add files up
+- `--json` prints results for scripts
+- A `BIGGEST` column, which is the size that `--max` checks
+- `--option=value` works as well as `--option value`
+
+### Fixed
+
+- A shallow clone is pointed out, because its older history is missing
+- `--max` accepts sizes in TB
+- The summary says "1 file" instead of "1 files"
+
+## 0.1.0
+
+First version.
