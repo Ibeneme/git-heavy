@@ -180,3 +180,17 @@ fn files_can_be_grouped_by_type() {
     assert!(text.contains("(no extension)"), "{text}");
     assert!(code == 1 && text.contains("a.PNG"), "--max still names files: {text}");
 }
+
+#[test]
+fn files_can_be_grouped_by_folder() {
+    let repo = Repo::new();
+    fs::create_dir_all(repo.0.join("site/img")).unwrap();
+    repo.commit("site/img/a.bin", &noise(9_000, 3));
+    repo.commit("site/b.bin", &noise(9_000, 5));
+    repo.commit("readme.txt", b"hi");
+    let (_, text) = repo.run(&["--by", "folder"]);
+    let first = text.lines().nth(1).unwrap();
+    assert!(first.contains("  2  ") && first.ends_with("site/"), "{text}");
+    assert!(text.contains("(top level)"), "{text}");
+    assert_eq!(repo.run(&["--by", "colour"]).0, 2);
+}

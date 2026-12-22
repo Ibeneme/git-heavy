@@ -19,7 +19,7 @@ OPTIONS:
     -n, --limit <N>       How many files to show [default: 15]
     -m, --max <SIZE>      Exit with code 1 if one version of a file is bigger, such as 5MB
     -s, --sort <KEY>      Order by stored, biggest or versions [default: stored]
-    -b, --by <GROUP>      Add files up by type
+    -b, --by <GROUP>      Add files up by type or top folder
     -x, --exclude <PATH>  Skip a file or folder, and can be repeated
     -d, --deleted         Only look at files that are not in HEAD
     -h, --help            Show this help
@@ -108,7 +108,8 @@ fn run() -> Result<bool, String> {
             "-b" | "--by" => {
                 options.group = match value()?.as_str() {
                     "type" => Some(file_type),
-                    other => return Err(format!("cannot group by '{other}', use type")),
+                    "folder" => Some(top_folder),
+                    other => return Err(format!("cannot group by '{other}', use type or folder")),
                 }
             }
             "-d" | "--deleted" => options.deleted = true,
@@ -271,6 +272,10 @@ fn file_type(path: &str) -> String {
         Some(extension) => format!("*.{}", extension.to_string_lossy().to_lowercase()),
         None => "(no extension)".into(),
     }
+}
+
+fn top_folder(path: &str) -> String {
+    path.split_once('/').map_or("(top level)".into(), |(folder, _)| format!("{folder}/"))
 }
 
 /// True for the path itself and for everything in it, but not for `docs2` when given `docs`.

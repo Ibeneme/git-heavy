@@ -38,6 +38,7 @@ git heavy                             # the 15 heaviest files
 git heavy -n 50                       # show more
 git heavy --sort versions             # the files that change most
 git heavy --by type                   # add files up by extension
+git heavy --by folder                 # add files up by top folder
 git heavy --deleted                   # only files that are not in HEAD
 git heavy --exclude docs/video        # skip a file or folder
 git heavy --max 5MB                   # exit with code 1 above 5 MB
