@@ -3,7 +3,6 @@ use std::fmt::Write as _;
 use std::io::{self, BufRead, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
-use std::thread;
 
 const HELP: &str = "\
 git-heavy: finds the files that make a repository big, including deleted ones.
@@ -218,23 +217,21 @@ fn history(options: &Options) -> Result<(Vec<File>, usize), String> {
         Some(revision) => list.args(["--end-of-options", revision, "--"]),
         None => list.arg("--all"),
     };
-    let listed = list.output().map_err(|error| format!("could not run git: {error}"))?;
-    if !listed.status.success() {
-        let reason = String::from_utf8_lossy(&listed.stderr);
-        return Err(reason.lines().next().unwrap_or("git failed").trim_start_matches("fatal: ").to_string());
-    }
-
+    // Piped straight into the next command, because a long history can list millions of objects.
+    let mut list = list
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("could not run git: {error}"))?;
+    let objects = list.stdout.take().ok_or("could not read from git")?;
     let mut sizes = git(&options.repo)
         .args(["cat-file", "--buffer"])
         .arg("--batch-check=%(objecttype) %(objectsize:disk) %(objectsize) %(rest)")
-        .stdin(Stdio::piped())
+        .stdin(objects)
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|error| format!("could not run git: {error}"))?;
-    let mut input = sizes.stdin.take().ok_or("could not talk to git")?;
     let output = sizes.stdout.take().ok_or("could not read from git")?;
-    // Written from another thread, because git answers while it is still reading.
-    let writer = thread::spawn(move || input.write_all(&listed.stdout));
 
     let mut files: HashMap<String, File> = HashMap::new();
     let mut missing = 0;
@@ -257,7 +254,11 @@ fn history(options: &Options) -> Result<(Vec<File>, usize), String> {
         file.stored += stored;
         file.biggest = file.biggest.max(full);
     }
-    writer.join().map_err(|_| "could not talk to git")?.map_err(|error| error.to_string())?;
+    let listed = list.wait_with_output().map_err(|error| error.to_string())?;
+    if !listed.status.success() {
+        let reason = String::from_utf8_lossy(&listed.stderr);
+        return Err(reason.lines().next().unwrap_or("git failed").trim_start_matches("fatal: ").to_string());
+    }
     if !sizes.wait().map_err(|error| error.to_string())?.success() {
         return Err("git could not read some objects".into());
     }

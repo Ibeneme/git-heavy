@@ -14,6 +14,7 @@
 
 ### Fixed
 
+- Uses far less memory in repositories with a very long history, and runs faster
 - A shallow clone is pointed out, because its older history is missing
 - `--max` accepts sizes in TB
 - The summary says "1 file" instead of "1 files"
