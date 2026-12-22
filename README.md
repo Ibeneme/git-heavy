@@ -60,6 +60,8 @@ Exit codes: `0` fine, `1` a file is bigger than `--max`, `2` something went wron
 
 ## Limits
 
+A shallow clone only has recent history, so older files are missing from the report. `git-heavy` says so when it finds one. In GitHub Actions, set `fetch-depth: 0`.
+
 A renamed file is listed under one of its names for each version. Files that are identical are counted once.
 
 ## Related tools
