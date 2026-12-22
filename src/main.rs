@@ -56,8 +56,15 @@ fn main() -> ExitCode {
 fn run() -> Result<bool, String> {
     let mut options = Options { repo: PathBuf::from("."), revision: None, limit: 15, max: None };
     let mut args = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned());
-    while let Some(arg) = args.next() {
-        let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
+    while let Some(mut arg) = args.next() {
+        // Allows --max=5MB as well as --max 5MB.
+        let mut inline = None;
+        if let Some((name, value)) = arg.split_once('=').filter(|(name, _)| name.starts_with("--")) {
+            inline = Some(value.to_string());
+            arg = name.to_string();
+        }
+        let mut value =
+            || inline.take().or_else(|| args.next()).ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
             "-C" | "--repo" => options.repo = PathBuf::from(value()?),
             "-n" | "--limit" => {
@@ -75,6 +82,9 @@ fn run() -> Result<bool, String> {
             other if other.starts_with('-') => return Err(format!("unknown option '{other}'")),
             _ if options.revision.is_none() => options.revision = Some(arg),
             _ => return Err("give only one revision".into()),
+        }
+        if inline.is_some() {
+            return Err("that option does not take a value".into());
         }
     }
 
