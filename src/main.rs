@@ -19,6 +19,7 @@ OPTIONS:
     -n, --limit <N>       How many files to show [default: 15]
     -m, --max <SIZE>      Exit with code 1 if one version of a file is bigger, such as 5MB
     -s, --sort <KEY>      Order by stored, biggest or versions [default: stored]
+    -b, --by <GROUP>      Add files up by type
     -x, --exclude <PATH>  Skip a file or folder, and can be repeated
     -d, --deleted         Only look at files that are not in HEAD
     -h, --help            Show this help
@@ -48,6 +49,7 @@ struct Options {
     deleted: bool,
     exclude: Vec<String>,
     sort: fn(&File) -> u64,
+    group: Option<fn(&str) -> String>,
 }
 
 fn main() -> ExitCode {
@@ -70,6 +72,7 @@ fn run() -> Result<bool, String> {
         deleted: false,
         exclude: Vec::new(),
         sort: |file| file.stored,
+        group: None,
     };
     let mut args = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned());
     while let Some(mut arg) = args.next() {
@@ -102,6 +105,12 @@ fn run() -> Result<bool, String> {
                     }
                 }
             }
+            "-b" | "--by" => {
+                options.group = match value()?.as_str() {
+                    "type" => Some(file_type),
+                    other => return Err(format!("cannot group by '{other}', use type")),
+                }
+            }
             "-d" | "--deleted" => options.deleted = true,
             "-h" | "--help" => return print(HELP).map(|()| true),
             "-V" | "--version" => {
@@ -124,7 +133,11 @@ fn run() -> Result<bool, String> {
     files.retain(|file| {
         (file.deleted || !options.deleted) && !options.exclude.iter().any(|path| inside(&file.path, path))
     });
-    files.sort_by(|a, b| (options.sort)(b).cmp(&(options.sort)(a)).then_with(|| a.path.cmp(&b.path)));
+    let order =
+        |a: &File, b: &File| (options.sort)(b).cmp(&(options.sort)(a)).then_with(|| a.path.cmp(&b.path));
+    files.sort_by(order);
+    let mut rows = options.group.map_or_else(|| files.clone(), |name| grouped(&files, name));
+    rows.sort_by(order);
     let total: u64 = files.iter().map(|file| file.stored).sum();
 
     let mut out = String::new();
@@ -132,7 +145,7 @@ fn run() -> Result<bool, String> {
         out.push_str("No files found.\n");
     } else {
         let _ = writeln!(out, "{:>10}  {:>5}  {:>10}  {:>8}  FILE", "STORED", "SHARE", "BIGGEST", "VERSIONS");
-        for file in files.iter().take(options.limit) {
+        for file in rows.iter().take(options.limit) {
             let gone = if file.deleted { "  (deleted)" } else { "" };
             let share = file.stored as f64 * 100.0 / total.max(1) as f64;
             let _ = writeln!(
@@ -236,6 +249,28 @@ fn current_files(repo: &Path) -> HashSet<String> {
     output
         .map(|output| String::from_utf8_lossy(&output.stdout).split('\0').map(str::to_string).collect())
         .unwrap_or_default()
+}
+
+/// Adds files up under a shared name. A group counts as deleted when all of its files are.
+fn grouped(files: &[File], name: fn(&str) -> String) -> Vec<File> {
+    let mut groups: HashMap<String, File> = HashMap::new();
+    for file in files {
+        let path = name(&file.path);
+        let group =
+            groups.entry(path.clone()).or_insert_with(|| File { path, deleted: true, ..File::default() });
+        group.versions += file.versions;
+        group.stored += file.stored;
+        group.biggest = group.biggest.max(file.biggest);
+        group.deleted &= file.deleted;
+    }
+    groups.into_values().collect()
+}
+
+fn file_type(path: &str) -> String {
+    match Path::new(path).extension() {
+        Some(extension) => format!("*.{}", extension.to_string_lossy().to_lowercase()),
+        None => "(no extension)".into(),
+    }
 }
 
 /// True for the path itself and for everything in it, but not for `docs2` when given `docs`.
