@@ -1,0 +1,96 @@
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+struct Repo(PathBuf);
+
+impl Repo {
+    fn new() -> Repo {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!("git-heavy-{}-{number}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let repo = Repo(root);
+        repo.git(&["init", "--quiet", "--initial-branch=main"]);
+        repo
+    }
+
+    fn git(&self, args: &[&str]) {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(&self.0)
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+            .args(["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
+
+    fn commit(&self, name: &str, bytes: &[u8]) {
+        fs::write(self.0.join(name), bytes).unwrap();
+        self.git(&["add", "--all"]);
+        self.git(&["commit", "--quiet", "-m", "Save a file"]);
+    }
+
+    fn run(&self, args: &[&str]) -> (i32, String) {
+        let output =
+            Command::new(env!("CARGO_BIN_EXE_git-heavy")).current_dir(&self.0).args(args).output().unwrap();
+        (output.status.code().unwrap(), String::from_utf8(output.stdout).unwrap())
+    }
+}
+
+impl Drop for Repo {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Bytes that do not compress, so sizes are predictable.
+fn noise(length: usize, mut seed: u32) -> Vec<u8> {
+    (0..length)
+        .map(|_| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as u8
+        })
+        .collect()
+}
+
+#[test]
+fn deleted_files_are_still_counted() {
+    let repo = Repo::new();
+    repo.commit("my video.mp4", &noise(200_000, 7));
+    repo.commit("small.txt", b"hello");
+    repo.commit("small.txt", b"hello again");
+    fs::remove_file(repo.0.join("my video.mp4")).unwrap();
+    repo.commit("other.txt", b"x");
+    let (code, text) = repo.run(&[]);
+    assert_eq!(code, 0);
+    let first = text.lines().nth(1).unwrap();
+    assert!(first.contains("195.") && first.ends_with("my video.mp4  (deleted)"), "{text}");
+    let small = text.lines().find(|line| line.ends_with("small.txt")).unwrap();
+    assert!(small.contains("  2  "), "{text}");
+}
+
+#[test]
+fn max_fails_only_for_files_in_range() {
+    let repo = Repo::new();
+    repo.commit("big.bin", &noise(20_000, 3));
+    repo.git(&["switch", "--quiet", "--create", "feature"]);
+    repo.commit("tiny.txt", b"hi");
+    assert_eq!(repo.run(&["--max", "10KB"]).0, 1);
+    assert_eq!(repo.run(&["--max", "20KB"]).0, 0);
+    assert_eq!(repo.run(&["--max", "10KB", "main..feature"]).0, 0);
+}
+
+#[test]
+fn bad_input_is_an_error() {
+    let repo = Repo::new();
+    assert_eq!(repo.run(&[]), (0, "No files found.\n".into()));
+    assert_eq!(repo.run(&["no-such-branch"]).0, 2);
+    assert_eq!(repo.run(&["--max", "huge"]).0, 2);
+    assert_eq!(repo.run(&["--repo", "/no/such/folder"]).0, 2);
+}

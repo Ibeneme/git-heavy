@@ -1,0 +1,84 @@
+# git-heavy
+
+**Finds the files that make a git repository big, including ones you already deleted.**
+
+[![CI](https://github.com/Ibeneme/git-heavy/actions/workflows/ci.yml/badge.svg)](https://github.com/Ibeneme/git-heavy/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+```console
+$ git heavy
+    STORED  SHARE  VERSIONS  FILE
+  879.2 KB    94%         1  demo.mp4  (deleted)
+   58.6 KB     6%         1  logo.png
+      37 B     0%         2  app.js
+
+937.9 KB stored for 3 files. 879.2 KB of it is for files that are not in HEAD.
+```
+
+Deleting a video from your project does not shrink the repository. Git keeps every version, and everyone who clones it downloads them all. `git-heavy` shows where the space went.
+
+- **Counts every version** of every file.
+- **Marks deleted files** that still take up space.
+- **Stops new ones** in CI with `--max`.
+
+## Install
+
+You need [Rust 1.85 or newer](https://rustup.rs), and git. It is one small program with no other crates.
+
+```sh
+cargo install --locked --git https://github.com/Ibeneme/git-heavy
+```
+
+Git picks it up as a command, so `git heavy` works anywhere. For help, use `git heavy -h`.
+
+## Usage
+
+```sh
+git heavy                             # the 15 heaviest files
+git heavy -n 50                       # show more
+git heavy --max 5MB                   # exit with code 1 above 5 MB
+git heavy --max 5MB origin/main..HEAD # only what this branch adds
+```
+
+### In GitHub Actions
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+- run: cargo install --locked --git https://github.com/Ibeneme/git-heavy
+- run: git heavy --max 5MB
+```
+
+Exit codes: `0` fine, `1` a file is bigger than `--max`, `2` something went wrong.
+
+`STORED` is the compressed size inside `.git`. `--max` compares the full size of each version.
+
+## Making a repository smaller
+
+`git-heavy` only reports. To remove files from history, use [git-filter-repo](https://github.com/newren/git-filter-repo). It rewrites history, so make a backup and tell everyone who has a copy first.
+
+## Limits
+
+A renamed file is listed under one of its names for each version. Files that are identical are counted once.
+
+## Related tools
+
+- [git-grump](https://github.com/Ibeneme/git-grump) grades your commit messages, and grumbles about the bad ones
+- [envowed](https://github.com/Ibeneme/envowed) finds undocumented environment variables
+- [casetrap](https://github.com/Ibeneme/casetrap) finds file name case mistakes that break on Linux
+- [git-stray](https://github.com/Ibeneme/git-stray) finds work that exists only on your computer
+- [localegap](https://github.com/Ibeneme/localegap) finds missing translations
+- [mdsnag](https://github.com/Ibeneme/mdsnag) finds broken links in Markdown
+
+## Contributing
+
+Bug reports and pull requests are welcome. Please run this first:
+
+```sh
+cargo fmt && cargo clippy --all-targets -- -D warnings && cargo test
+```
+
+## License
+
+[MIT](LICENSE)

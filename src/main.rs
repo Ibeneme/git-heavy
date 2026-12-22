@@ -1,0 +1,260 @@
+use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
+use std::io::{self, BufRead, BufReader, Write as _};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::thread;
+
+const HELP: &str = "\
+git-heavy: finds the files that make a repository big, including deleted ones.
+
+USAGE:
+    git heavy [OPTIONS] [REVISION]
+
+ARGS:
+    [REVISION]            Branch or range to check, such as main..HEAD [default: everything]
+
+OPTIONS:
+    -C, --repo <PATH>     Repository to check [default: current folder]
+    -n, --limit <N>       How many files to show [default: 15]
+    -m, --max <SIZE>      Exit with code 1 if one version of a file is bigger, such as 5MB
+    -h, --help            Show this help
+    -V, --version         Show the version
+
+EXIT CODES:
+    0  fine    1  a file is bigger than --max    2  something went wrong
+";
+
+#[derive(Debug, Default, Clone)]
+struct File {
+    path: String,
+    versions: usize,
+    /// Space used inside .git, after compression.
+    stored: u64,
+    /// Full size of the biggest version.
+    biggest: u64,
+}
+
+struct Options {
+    repo: PathBuf,
+    revision: Option<String>,
+    limit: usize,
+    max: Option<u64>,
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::from(1),
+        Err(error) => {
+            eprintln!("git-heavy: {error}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn run() -> Result<bool, String> {
+    let mut options = Options { repo: PathBuf::from("."), revision: None, limit: 15, max: None };
+    let mut args = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned());
+    while let Some(arg) = args.next() {
+        let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
+        match arg.as_str() {
+            "-C" | "--repo" => options.repo = PathBuf::from(value()?),
+            "-n" | "--limit" => {
+                options.limit = value()?.parse().map_err(|_| "--limit needs a whole number".to_string())?;
+            }
+            "-m" | "--max" => {
+                let text = value()?;
+                options.max =
+                    Some(parse_size(&text).ok_or_else(|| format!("'{text}' is not a size like 5MB"))?);
+            }
+            "-h" | "--help" => return print(HELP).map(|()| true),
+            "-V" | "--version" => {
+                return print(concat!("git-heavy ", env!("CARGO_PKG_VERSION"), "\n")).map(|()| true)
+            }
+            other if other.starts_with('-') => return Err(format!("unknown option '{other}'")),
+            _ if options.revision.is_none() => options.revision = Some(arg),
+            _ => return Err("give only one revision".into()),
+        }
+    }
+
+    let (mut files, missing) = history(&options)?;
+    files.sort_by(|a, b| b.stored.cmp(&a.stored).then_with(|| a.path.cmp(&b.path)));
+    let current = current_files(&options.repo);
+    let total: u64 = files.iter().map(|file| file.stored).sum();
+
+    let mut out = String::new();
+    if files.is_empty() {
+        out.push_str("No files found.\n");
+    } else {
+        let _ = writeln!(out, "{:>10}  {:>5}  {:>8}  FILE", "STORED", "SHARE", "VERSIONS");
+        for file in files.iter().take(options.limit) {
+            let gone = if current.contains(&file.path) { "" } else { "  (deleted)" };
+            let share = file.stored as f64 * 100.0 / total.max(1) as f64;
+            let _ = writeln!(
+                out,
+                "{:>10}  {share:>4.0}%  {:>8}  {}{gone}",
+                size(file.stored),
+                file.versions,
+                clean(&file.path)
+            );
+        }
+        let deleted: u64 =
+            files.iter().filter(|file| !current.contains(&file.path)).map(|file| file.stored).sum();
+        let _ = writeln!(
+            out,
+            "\n{} stored for {} files. {} of it is for files that are not in HEAD.",
+            size(total),
+            files.len(),
+            size(deleted)
+        );
+    }
+    if missing > 0 {
+        let _ = writeln!(out, "{missing} objects are not in this partial clone and were not counted.");
+    }
+
+    let mut passed = true;
+    if let Some(max) = options.max {
+        let over: Vec<&File> = files.iter().filter(|file| file.biggest > max).collect();
+        passed = over.is_empty();
+        if !passed {
+            let _ = writeln!(out, "\nBigger than {}:", size(max));
+            for file in over {
+                let _ = writeln!(out, "  {}  {}", size(file.biggest), clean(&file.path));
+            }
+        }
+    }
+    print(&out)?;
+    Ok(passed)
+}
+
+/// Lists every version of every file, then adds the sizes up by path.
+fn history(options: &Options) -> Result<(Vec<File>, usize), String> {
+    let mut list = git(&options.repo);
+    list.args(["rev-list", "--objects"]);
+    match &options.revision {
+        // Stops a revision that starts with a dash from being read as an option.
+        Some(revision) => list.args(["--end-of-options", revision, "--"]),
+        None => list.arg("--all"),
+    };
+    let listed = list.output().map_err(|error| format!("could not run git: {error}"))?;
+    if !listed.status.success() {
+        let reason = String::from_utf8_lossy(&listed.stderr);
+        return Err(reason.lines().next().unwrap_or("git failed").trim_start_matches("fatal: ").to_string());
+    }
+
+    let mut sizes = git(&options.repo)
+        .args(["cat-file", "--buffer"])
+        .arg("--batch-check=%(objecttype) %(objectsize:disk) %(objectsize) %(rest)")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("could not run git: {error}"))?;
+    let mut input = sizes.stdin.take().ok_or("could not talk to git")?;
+    let output = sizes.stdout.take().ok_or("could not read from git")?;
+    // Written from another thread, because git answers while it is still reading.
+    let writer = thread::spawn(move || input.write_all(&listed.stdout));
+
+    let mut files: HashMap<String, File> = HashMap::new();
+    let mut missing = 0;
+    for line in BufReader::new(output).split(b'\n') {
+        let line = line.map_err(|error| format!("could not read from git: {error}"))?;
+        let line = String::from_utf8_lossy(&line);
+        if line.ends_with(" missing") && line.split(' ').count() == 2 {
+            missing += 1;
+            continue;
+        }
+        let mut parts = line.splitn(4, ' ');
+        if parts.next() != Some("blob") {
+            continue;
+        }
+        let mut number = || parts.next().and_then(|text| text.parse::<u64>().ok()).unwrap_or(0);
+        let (stored, full) = (number(), number());
+        let path = parts.next().unwrap_or("").to_string();
+        let file = files.entry(path.clone()).or_insert_with(|| File { path, ..File::default() });
+        file.versions += 1;
+        file.stored += stored;
+        file.biggest = file.biggest.max(full);
+    }
+    writer.join().map_err(|_| "could not talk to git")?.map_err(|error| error.to_string())?;
+    if !sizes.wait().map_err(|error| error.to_string())?.success() {
+        return Err("git could not read some objects".into());
+    }
+    Ok((files.into_values().collect(), missing))
+}
+
+fn current_files(repo: &Path) -> HashSet<String> {
+    let output = git(repo).args(["ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD"]).output();
+    output
+        .map(|output| String::from_utf8_lossy(&output.stdout).split('\0').map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+fn git(repo: &Path) -> Command {
+    let mut command = Command::new("git");
+    // Partial clones would otherwise download every missing file.
+    command.env("GIT_NO_LAZY_FETCH", "1").arg("-C").arg(repo);
+    command
+}
+
+/// File names can hold characters that would confuse a terminal.
+fn clean(path: &str) -> String {
+    path.chars().filter(|c| !c.is_control()).collect()
+}
+
+fn size(bytes: u64) -> String {
+    let mut amount = bytes as f64;
+    for unit in ["B", "KB", "MB", "GB"] {
+        // Compared after rounding, so 1023.96 KB becomes 1.0 MB.
+        if (amount * 10.0).round() / 10.0 < 1024.0 {
+            return if unit == "B" { format!("{bytes} B") } else { format!("{amount:.1} {unit}") };
+        }
+        amount /= 1024.0;
+    }
+    format!("{amount:.1} TB")
+}
+
+fn parse_size(text: &str) -> Option<u64> {
+    let text = text.trim().to_uppercase();
+    let split = text.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(text.len());
+    let (number, unit) = text.split_at(split);
+    let scale = match unit.trim() {
+        "" | "B" => 1u64,
+        "K" | "KB" => 1 << 10,
+        "M" | "MB" => 1 << 20,
+        "G" | "GB" => 1 << 30,
+        _ => return None,
+    };
+    number.parse::<f64>().ok().map(|number| (number * scale as f64) as u64)
+}
+
+/// Like `print!`, but piping into `head` ends quietly instead of crashing.
+fn print(text: &str) -> Result<(), String> {
+    match io::stdout().lock().write_all(text.as_bytes()) {
+        Err(error) if error.kind() != io::ErrorKind::BrokenPipe => Err(error.to_string()),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_read_well() {
+        assert_eq!(size(0), "0 B");
+        assert_eq!(size(1023), "1023 B");
+        assert_eq!(size(1536), "1.5 KB");
+        assert_eq!(size(1024 * 1024 - 1), "1.0 MB");
+    }
+
+    #[test]
+    fn sizes_are_parsed() {
+        assert_eq!(parse_size("5MB"), Some(5 << 20));
+        assert_eq!(parse_size("1.5 kb"), Some(1536));
+        assert_eq!(parse_size("200"), Some(200));
+        for bad in ["", "MB", "5XB", "1.2.3MB", "-5"] {
+            assert_eq!(parse_size(bad), None, "{bad}");
+        }
+    }
+}

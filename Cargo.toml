@@ -1,0 +1,18 @@
+[package]
+name = "git-heavy"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Finds the files that make a git repository big, including ones already deleted."
+license = "MIT"
+authors = ["Ibeneme Ikenna"]
+repository = "https://github.com/Ibeneme/git-heavy"
+readme = "README.md"
+keywords = ["git", "size", "history", "cli", "blobs"]
+categories = ["command-line-utilities", "development-tools"]
+
+[dependencies]
+
+[profile.release]
+strip = true
+lto = true
