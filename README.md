@@ -43,6 +43,7 @@ git heavy --deleted                   # only files that are not in HEAD
 git heavy --exclude docs/video        # skip a file or folder
 git heavy --json                      # for scripts, with sizes in bytes
 git heavy --max 5MB                   # exit with code 1 above 5 MB
+git heavy --max github                # find files that GitHub will refuse
 git heavy --max 5MB origin/main..HEAD # only what this branch adds
 ```
 

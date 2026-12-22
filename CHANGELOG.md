@@ -4,6 +4,7 @@
 
 ### Added
 
+- `--max github` checks for files above the 100 MB limit that GitHub enforces
 - `--deleted` lists only files that are not in HEAD
 - `--exclude` skips files and folders
 - `--sort` orders by stored size, biggest version or number of versions
