@@ -36,6 +36,7 @@ Git picks it up as a command, so `git heavy` works anywhere. For help, use `git 
 ```sh
 git heavy                             # the 15 heaviest files
 git heavy -n 50                       # show more
+git heavy --deleted                   # only files that are not in HEAD
 git heavy --max 5MB                   # exit with code 1 above 5 MB
 git heavy --max 5MB origin/main..HEAD # only what this branch adds
 ```
