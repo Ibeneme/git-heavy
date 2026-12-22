@@ -227,6 +227,7 @@ fn parse_size(text: &str) -> Option<u64> {
         "K" | "KB" => 1 << 10,
         "M" | "MB" => 1 << 20,
         "G" | "GB" => 1 << 30,
+        "T" | "TB" => 1 << 40,
         _ => return None,
     };
     number.parse::<f64>().ok().map(|number| (number * scale as f64) as u64)
@@ -257,6 +258,7 @@ mod tests {
         assert_eq!(parse_size("5MB"), Some(5 << 20));
         assert_eq!(parse_size("1.5 kb"), Some(1536));
         assert_eq!(parse_size("200"), Some(200));
+        assert_eq!(parse_size("2TB"), Some(2 << 40));
         for bad in ["", "MB", "5XB", "1.2.3MB", "-5"] {
             assert_eq!(parse_size(bad), None, "{bad}");
         }
