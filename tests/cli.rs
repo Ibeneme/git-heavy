@@ -134,3 +134,15 @@ fn deleted_hides_files_that_still_exist() {
     let (_, text) = repo.run(&["--deleted"]);
     assert!(text.contains("gone.txt") && !text.contains("kept.txt"), "{text}");
 }
+
+#[test]
+fn excluded_paths_are_skipped() {
+    let repo = Repo::new();
+    fs::create_dir(repo.0.join("docs")).unwrap();
+    repo.commit("docs/big.bin", &noise(20_000, 3));
+    repo.commit("docs2.txt", b"hi");
+    assert_eq!(repo.run(&["--max", "10KB"]).0, 1);
+    let (code, text) = repo.run(&["--max", "10KB", "--exclude", "docs/"]);
+    assert_eq!(code, 0);
+    assert!(text.contains("docs2.txt") && !text.contains("big.bin"), "{text}");
+}

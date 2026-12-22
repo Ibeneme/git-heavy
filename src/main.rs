@@ -18,6 +18,7 @@ OPTIONS:
     -C, --repo <PATH>     Repository to check [default: current folder]
     -n, --limit <N>       How many files to show [default: 15]
     -m, --max <SIZE>      Exit with code 1 if one version of a file is bigger, such as 5MB
+    -x, --exclude <PATH>  Skip a file or folder, and can be repeated
     -d, --deleted         Only look at files that are not in HEAD
     -h, --help            Show this help
     -V, --version         Show the version
@@ -44,6 +45,7 @@ struct Options {
     limit: usize,
     max: Option<u64>,
     deleted: bool,
+    exclude: Vec<String>,
 }
 
 fn main() -> ExitCode {
@@ -58,8 +60,14 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<bool, String> {
-    let mut options =
-        Options { repo: PathBuf::from("."), revision: None, limit: 15, max: None, deleted: false };
+    let mut options = Options {
+        repo: PathBuf::from("."),
+        revision: None,
+        limit: 15,
+        max: None,
+        deleted: false,
+        exclude: Vec::new(),
+    };
     let mut args = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned());
     while let Some(mut arg) = args.next() {
         // Allows --max=5MB as well as --max 5MB.
@@ -80,6 +88,7 @@ fn run() -> Result<bool, String> {
                 options.max =
                     Some(parse_size(&text).ok_or_else(|| format!("'{text}' is not a size like 5MB"))?);
             }
+            "-x" | "--exclude" => options.exclude.push(value()?.trim_end_matches('/').to_string()),
             "-d" | "--deleted" => options.deleted = true,
             "-h" | "--help" => return print(HELP).map(|()| true),
             "-V" | "--version" => {
@@ -99,7 +108,9 @@ fn run() -> Result<bool, String> {
     for file in &mut files {
         file.deleted = !current.contains(&file.path);
     }
-    files.retain(|file| file.deleted || !options.deleted);
+    files.retain(|file| {
+        (file.deleted || !options.deleted) && !options.exclude.iter().any(|path| inside(&file.path, path))
+    });
     files.sort_by(|a, b| b.stored.cmp(&a.stored).then_with(|| a.path.cmp(&b.path)));
     let total: u64 = files.iter().map(|file| file.stored).sum();
 
@@ -211,6 +222,11 @@ fn current_files(repo: &Path) -> HashSet<String> {
     output
         .map(|output| String::from_utf8_lossy(&output.stdout).split('\0').map(str::to_string).collect())
         .unwrap_or_default()
+}
+
+/// True for the path itself and for everything in it, but not for `docs2` when given `docs`.
+fn inside(path: &str, folder: &str) -> bool {
+    path.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// CI often fetches only the latest commit, which hides almost everything.
