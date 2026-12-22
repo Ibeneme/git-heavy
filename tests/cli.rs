@@ -155,3 +155,15 @@ fn the_biggest_version_is_shown() {
     let (_, text) = repo.run(&[]);
     assert!(text.lines().nth(1).unwrap().contains("  4.0 KB  "), "{text}");
 }
+
+#[test]
+fn files_can_be_sorted() {
+    let repo = Repo::new();
+    repo.commit("big.bin", &noise(20_000, 3));
+    repo.commit("busy.txt", b"1");
+    repo.commit("busy.txt", b"2");
+    let first = |args: &[&str]| repo.run(args).1.lines().nth(1).unwrap().to_string();
+    assert!(first(&["--sort", "versions"]).ends_with("busy.txt"));
+    assert!(first(&["--sort", "biggest"]).ends_with("big.bin"));
+    assert_eq!(repo.run(&["--sort", "colour"]).0, 2);
+}
