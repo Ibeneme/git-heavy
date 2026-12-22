@@ -16,7 +16,8 @@ ARGS:
 OPTIONS:
     -C, --repo <PATH>     Repository to check [default: current folder]
     -n, --limit <N>       How many files to show [default: 15]
-    -m, --max <SIZE>      Exit with code 1 if one version of a file is bigger, such as 5MB
+    -m, --max <SIZE>      Exit with code 1 if one version of a file is bigger, such as 5MB,
+                          or github for its 100 MB limit
     -s, --sort <KEY>      Order by stored, biggest or versions [default: stored]
     -b, --by <GROUP>      Add files up by type or top folder
     -x, --exclude <PATH>  Skip a file or folder, and can be repeated
@@ -358,6 +359,9 @@ fn count(number: usize, noun: &str) -> String {
 
 fn parse_size(text: &str) -> Option<u64> {
     let text = text.trim().to_uppercase();
+    if text == "GITHUB" {
+        return Some(100 << 20);
+    }
     let split = text.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(text.len());
     let (number, unit) = text.split_at(split);
     let scale = match unit.trim() {
@@ -397,6 +401,7 @@ mod tests {
         assert_eq!(parse_size("1.5 kb"), Some(1536));
         assert_eq!(parse_size("200"), Some(200));
         assert_eq!(parse_size("2TB"), Some(2 << 40));
+        assert_eq!(parse_size("github"), Some(100 << 20));
         for bad in ["", "MB", "5XB", "1.2.3MB", "-5"] {
             assert_eq!(parse_size(bad), None, "{bad}");
         }
