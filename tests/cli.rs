@@ -114,3 +114,12 @@ fn shallow_clones_are_pointed_out() {
     repo.git(&["clone", "--quiet", "--depth", "1", &source, "copy"]);
     assert!(repo.run(&["--repo", "copy"]).1.contains("This is a shallow clone"));
 }
+
+#[test]
+fn values_can_follow_an_equals_sign() {
+    let repo = Repo::new();
+    repo.commit("big.bin", &noise(20_000, 3));
+    assert_eq!(repo.run(&["--max=10KB"]).0, 1);
+    assert_eq!(repo.run(&["--max=20KB", "--limit=1"]).0, 0);
+    assert_eq!(repo.run(&["--max="]).0, 2);
+}
