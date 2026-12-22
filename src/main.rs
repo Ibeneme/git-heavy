@@ -18,6 +18,7 @@ OPTIONS:
     -C, --repo <PATH>     Repository to check [default: current folder]
     -n, --limit <N>       How many files to show [default: 15]
     -m, --max <SIZE>      Exit with code 1 if one version of a file is bigger, such as 5MB
+    -s, --sort <KEY>      Order by stored, biggest or versions [default: stored]
     -x, --exclude <PATH>  Skip a file or folder, and can be repeated
     -d, --deleted         Only look at files that are not in HEAD
     -h, --help            Show this help
@@ -46,6 +47,7 @@ struct Options {
     max: Option<u64>,
     deleted: bool,
     exclude: Vec<String>,
+    sort: fn(&File) -> u64,
 }
 
 fn main() -> ExitCode {
@@ -67,6 +69,7 @@ fn run() -> Result<bool, String> {
         max: None,
         deleted: false,
         exclude: Vec::new(),
+        sort: |file| file.stored,
     };
     let mut args = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned());
     while let Some(mut arg) = args.next() {
@@ -89,6 +92,16 @@ fn run() -> Result<bool, String> {
                     Some(parse_size(&text).ok_or_else(|| format!("'{text}' is not a size like 5MB"))?);
             }
             "-x" | "--exclude" => options.exclude.push(value()?.trim_end_matches('/').to_string()),
+            "-s" | "--sort" => {
+                options.sort = match value()?.as_str() {
+                    "stored" => |file| file.stored,
+                    "biggest" => |file| file.biggest,
+                    "versions" => |file| file.versions as u64,
+                    other => {
+                        return Err(format!("cannot sort by '{other}', use stored, biggest or versions"))
+                    }
+                }
+            }
             "-d" | "--deleted" => options.deleted = true,
             "-h" | "--help" => return print(HELP).map(|()| true),
             "-V" | "--version" => {
@@ -111,7 +124,7 @@ fn run() -> Result<bool, String> {
     files.retain(|file| {
         (file.deleted || !options.deleted) && !options.exclude.iter().any(|path| inside(&file.path, path))
     });
-    files.sort_by(|a, b| b.stored.cmp(&a.stored).then_with(|| a.path.cmp(&b.path)));
+    files.sort_by(|a, b| (options.sort)(b).cmp(&(options.sort)(a)).then_with(|| a.path.cmp(&b.path)));
     let total: u64 = files.iter().map(|file| file.stored).sum();
 
     let mut out = String::new();
