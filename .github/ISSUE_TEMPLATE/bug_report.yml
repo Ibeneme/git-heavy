@@ -1,0 +1,21 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Command you ran
+      placeholder: git heavy --max 5MB
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Versions
+      description: Output of `git heavy --version` and `git --version`, and your operating system
+    validations:
+      required: true
