@@ -18,6 +18,7 @@ OPTIONS:
     -C, --repo <PATH>     Repository to check [default: current folder]
     -n, --limit <N>       How many files to show [default: 15]
     -m, --max <SIZE>      Exit with code 1 if one version of a file is bigger, such as 5MB
+    -d, --deleted         Only look at files that are not in HEAD
     -h, --help            Show this help
     -V, --version         Show the version
 
@@ -33,6 +34,8 @@ struct File {
     stored: u64,
     /// Full size of the biggest version.
     biggest: u64,
+    /// Not in HEAD any more.
+    deleted: bool,
 }
 
 struct Options {
@@ -40,6 +43,7 @@ struct Options {
     revision: Option<String>,
     limit: usize,
     max: Option<u64>,
+    deleted: bool,
 }
 
 fn main() -> ExitCode {
@@ -54,7 +58,8 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<bool, String> {
-    let mut options = Options { repo: PathBuf::from("."), revision: None, limit: 15, max: None };
+    let mut options =
+        Options { repo: PathBuf::from("."), revision: None, limit: 15, max: None, deleted: false };
     let mut args = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned());
     while let Some(mut arg) = args.next() {
         // Allows --max=5MB as well as --max 5MB.
@@ -75,6 +80,7 @@ fn run() -> Result<bool, String> {
                 options.max =
                     Some(parse_size(&text).ok_or_else(|| format!("'{text}' is not a size like 5MB"))?);
             }
+            "-d" | "--deleted" => options.deleted = true,
             "-h" | "--help" => return print(HELP).map(|()| true),
             "-V" | "--version" => {
                 return print(concat!("git-heavy ", env!("CARGO_PKG_VERSION"), "\n")).map(|()| true)
@@ -89,8 +95,12 @@ fn run() -> Result<bool, String> {
     }
 
     let (mut files, missing) = history(&options)?;
-    files.sort_by(|a, b| b.stored.cmp(&a.stored).then_with(|| a.path.cmp(&b.path)));
     let current = current_files(&options.repo);
+    for file in &mut files {
+        file.deleted = !current.contains(&file.path);
+    }
+    files.retain(|file| file.deleted || !options.deleted);
+    files.sort_by(|a, b| b.stored.cmp(&a.stored).then_with(|| a.path.cmp(&b.path)));
     let total: u64 = files.iter().map(|file| file.stored).sum();
 
     let mut out = String::new();
@@ -99,7 +109,7 @@ fn run() -> Result<bool, String> {
     } else {
         let _ = writeln!(out, "{:>10}  {:>5}  {:>8}  FILE", "STORED", "SHARE", "VERSIONS");
         for file in files.iter().take(options.limit) {
-            let gone = if current.contains(&file.path) { "" } else { "  (deleted)" };
+            let gone = if file.deleted { "  (deleted)" } else { "" };
             let share = file.stored as f64 * 100.0 / total.max(1) as f64;
             let _ = writeln!(
                 out,
@@ -109,8 +119,7 @@ fn run() -> Result<bool, String> {
                 clean(&file.path)
             );
         }
-        let deleted: u64 =
-            files.iter().filter(|file| !current.contains(&file.path)).map(|file| file.stored).sum();
+        let deleted: u64 = files.iter().filter(|file| file.deleted).map(|file| file.stored).sum();
         let _ = writeln!(
             out,
             "\n{} stored for {}. {} of it is for files that are not in HEAD.",

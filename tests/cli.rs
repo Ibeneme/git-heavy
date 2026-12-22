@@ -123,3 +123,14 @@ fn values_can_follow_an_equals_sign() {
     assert_eq!(repo.run(&["--max=20KB", "--limit=1"]).0, 0);
     assert_eq!(repo.run(&["--max="]).0, 2);
 }
+
+#[test]
+fn deleted_hides_files_that_still_exist() {
+    let repo = Repo::new();
+    repo.commit("gone.txt", b"gone");
+    repo.commit("kept.txt", b"kept");
+    fs::remove_file(repo.0.join("gone.txt")).unwrap();
+    repo.commit("kept.txt", b"kept still");
+    let (_, text) = repo.run(&["--deleted"]);
+    assert!(text.contains("gone.txt") && !text.contains("kept.txt"), "{text}");
+}
